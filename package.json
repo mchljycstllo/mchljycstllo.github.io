@@ -1,0 +1,43 @@
+{
+  "name": "mjc-portfolio",
+  "version": "0.1.0",
+  "private": true,
+  "engines": {
+    "node": "^22.13.0"
+  },
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "postbuild": "node scripts/check-static-export.mjs",
+    "preview": "serve --no-clipboard --no-port-switching --no-request-logging --listen tcp://127.0.0.1:4173 out",
+    "lint": "eslint .",
+    "typecheck": "next typegen && tsc --noEmit",
+    "format:check": "prettier --check .",
+    "test:unit": "vitest run",
+    "test:e2e": "node --input-type=module -e \"import { chromium, expect } from '@playwright/test';\nimport { readFile, readdir } from 'node:fs/promises';\nconst browser = await chromium.launch();\ntry {\n  const page = await browser.newPage({ viewport: { width: 320, height: 720 } });\n  const pageErrors = [];\n  page.on('pageerror', (error) => pageErrors.push(error.message));\n  const origin = 'http://127.0.0.1:4173';\n  for (const [path, heading] of [['/', 'Michael Jay Castillo'], ['/about/', 'About'], ['/projects/', 'Projects'], ['/contact/', 'Contact'], ['/resume/', 'R\u00e9sum\u00e9'], ['/projects/missing/', 'Page not found']]) {\n    const response = await page.goto(origin + path);\n    expect(response.status()).toBe(heading === 'Page not found' ? 404 : 200);\n    await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();\n  }\n  const site = 'https://mchljycstllo.github.io';\n  const projectPaths = [\n    'social-owl-frontend-modernization',\n    'social-owl-billing',\n    'goteam-workforce-planning',\n    'social-owl-ai-strategy-generator',\n    'cism-website-and-cms',\n    'aboitiz-corporate-websites',\n  ].map((slug) => '/projects/' + slug + '/');\n  const sitemap = await (await page.request.get(origin + '/sitemap.xml')).text();\n  expect([...sitemap.matchAll(/<loc>([^<]+)<\\/loc>/g)].map((entry) => entry[1])).toEqual(\n    ['/', '/about/', '/projects/', '/contact/', '/resume/', ...projectPaths].map((path) => site + path),\n  );\n  for (const path of projectPaths) {\n    expect((await page.goto(origin + path)).status()).toBe(200);\n    await expect(page.locator('link[rel=canonical]')).toHaveAttribute('href', site + path);\n    await expect(page.locator('meta[property=\\\"og:url\\\"]')).toHaveAttribute('content', site + path);\n    await expect(page.getByRole('heading', { name: 'Key Contributions' })).toBeVisible();\n  }\n  await page.goto(origin + '/projects/');\n  const projects = page.getByRole('list', { name: 'Projects', exact: true });\n  expect(await projects.getByRole('link').evaluateAll((links) => links.map((link) => link.getAttribute('href')))).toEqual(projectPaths);\n  await page.getByRole('button', { name: 'Professional', exact: true }).click();\n  await expect(projects.getByRole('link')).toHaveCount(6);\n  await page.getByRole('button', { name: 'Personal', exact: true }).click();\n  await expect(page.getByRole('status')).toContainText('No projects in this category yet.');\n  await page.goto(origin + '/about/');\n  for (const name of ['Social Owl', 'GoTeam', 'adish International Corporation', 'Designblue Manila', 'Pangasinan State University']) {\n    await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();\n  }\n  await expect(page.getByText(/Part-time until leaving GoTeam in August 2024, then full-time/)).toBeVisible();\n  await page.goto(origin + '/contact/');\n  await expect(page.getByText('Philippines', { exact: true })).toBeVisible();\n  await expect(page.getByText('Open to remote and local opportunities.', { exact: true })).toBeVisible();\n  await expect(page.locator('meta[name=description]')).toHaveAttribute('content', /Location: Philippines.*remote and local/);\n  await page.goto(origin);\n  await expect(page.getByText(/with 5\\+ years of professional experience/)).toBeVisible();\n  const featured = page.getByRole('region', { name: 'Selected work', exact: true });\n  expect(await featured.locator('h3 a').evaluateAll((links) => links.map((link) => link.getAttribute('href')))).toEqual(projectPaths.slice(0, 3));\n  const learning = page.getByRole('heading', { name: 'Currently learning' }).locator('..');\n  await expect(learning).toContainText('TypeScript');\n  await expect(page.getByText('TypeScript', { exact: true })).toHaveCount(1);\n  await expect(page.getByRole('heading', { name: /personal work|recommendation/i })).toHaveCount(0);\n  const drawer = page.getByRole('navigation', { name: 'Mobile navigation' });\n  const menu = page.getByRole('button', { name: 'Open navigation menu' });\n  await menu.press('Enter');\n  const resumeNav = drawer.getByRole('link', { name: 'R\u00e9sum\u00e9', exact: true });\n  await resumeNav.focus();\n  await page.keyboard.press('Escape');\n  await expect(menu).toBeFocused();\n  await expect(drawer).toBeHidden();\n  await menu.press('Enter');\n  await resumeNav.click();\n  await expect(page.getByRole('heading', { name: 'R\u00e9sum\u00e9', exact: true })).toBeVisible();\n  await expect(page.locator('link[rel=canonical]')).toHaveAttribute('href', site + '/resume/');\n  const pdfName = 'Michael-Jay-Castillo-Resume.pdf';\n  const pdfPath = '/resume/' + pdfName;\n  const link = page.getByRole('link', { name: 'Download r\u00e9sum\u00e9 (PDF)' });\n  await expect(link).toHaveAttribute('href', pdfPath);\n  await expect(link).toHaveAttribute('download', pdfName);\n  const [download] = await Promise.all([page.waitForEvent('download'), link.click()]);\n  expect(download.suggestedFilename()).toBe(pdfName);\n  await download.delete();\n  const pdf = await page.request.get(origin + pdfPath);\n  expect(pdf.status()).toBe(200);\n  expect(pdf.headers()['content-type']).toContain('application/pdf');\n  const approved = await readFile('assets/resume/' + pdfName);\n  expect(approved.subarray(0, 5).toString()).toBe('%PDF-');\n  expect((await pdf.body()).equals(approved)).toBe(true);\n  const files = await readdir('out', { recursive: true });\n  expect(files.filter((path) => path.toLowerCase().endsWith('.pdf'))).toEqual(['resume/' + pdfName]);\n  expect(files.some((path) => path.startsWith('docs/') || path.startsWith('qa-artifacts/') || path.startsWith('output/'))).toBe(false);\n  for (const path of ['/projects/unpublished-example/', '/unpublished-example/', '/resume/unpublished-example.pdf']) {\n    expect((await page.request.get(origin + path)).status()).toBe(404);\n  }\n  const fallback = await browser.newPage({ javaScriptEnabled: false, viewport: { width: 320, height: 720 } });\n  await fallback.goto(origin);\n  await fallback.getByRole('navigation', { name: 'Mobile navigation' }).getByRole('link', { name: 'R\u00e9sum\u00e9', exact: true }).click();\n  await expect(fallback.getByRole('link', { name: 'Download r\u00e9sum\u00e9 (PDF)' })).toBeVisible();\n  await fallback.close();\n  await page.goto(origin);\n  await page.keyboard.press('Tab');\n  await expect(page.getByRole('link', { name: 'Skip to content' })).toBeFocused();\n  await page.keyboard.press('Enter');\n  await expect(page.getByRole('main')).toBeFocused();\n  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');\n  await page.getByRole('button', { name: 'Switch to light theme' }).click();\n  await page.reload();\n  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');\n  expect((await page.goto(origin + '/projects/missing/')).status()).toBe(404);\n  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');\n  expect(pageErrors).toEqual([]);\n  console.log('Approved content, project routes, sitemap, private boundaries, keyboard, theme and 404 checks passed');\n} finally {\n  await browser.close();\n}\""
+  },
+  "dependencies": {
+    "@fontsource-variable/geist": "5.3.0",
+    "@fontsource-variable/geist-mono": "5.3.0",
+    "@fontsource-variable/space-grotesk": "5.3.0",
+    "lucide-react": "1.83.0",
+    "next": "16.4.6",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1",
+    "@tailwindcss/postcss": "4.3.5",
+    "@types/node": "22.20.2",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "eslint": "9.39.5",
+    "eslint-config-next": "16.4.6",
+    "prettier": "3.10.1",
+    "serve": "14.2.8",
+    "tailwindcss": "4.3.5",
+    "typescript": "5.9.3",
+    "vite": "7.3.8",
+    "vitest": "4.1.12"
+  }
+}
